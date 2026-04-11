@@ -158,7 +158,6 @@ class MQTTClient:
             "state_topic": f"{self.config.mqtt_topic_prefix}/discharging",
             "payload_on": "ON",
             "payload_off": "OFF",
-            "device_class": "battery_charging",
             "icon": "mdi:battery-arrow-down",
             "device": device_config,
         }
