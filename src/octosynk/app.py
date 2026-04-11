@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 import logging
 import os
 import sys
@@ -81,8 +81,8 @@ def dispatches_to_transitions(dispatches: list[octopus.Dispatch]) -> list[Transi
             raise ValueError("Dispatch start time should never be later than dispatch end time")
         transitions.extend(
             [
-                Transition(time_utc=dispatch.start_datetime_utc.time(), off_peak=True),
-                Transition(time_utc=dispatch.end_datetime_utc.time(), off_peak=False),
+                Transition(time_utc=dispatch.start_datetime_utc.astimezone().time(), off_peak=True),
+                Transition(time_utc=dispatch.end_datetime_utc.astimezone().time(), off_peak=False),
             ]
         )
 
@@ -147,7 +147,7 @@ def run():
                 duration = timedelta(hours=energy_kwh / (config.max_power_watts / 1000))
                 off_peak_dt = datetime.combine(date.today(), config.off_peak_start_time)
                 calculated_start = (off_peak_dt - duration).time()
-                now = datetime.now(timezone.utc).time()
+                now = datetime.now().time()
                 if calculated_start <= now:
                     discharge_start = calculated_start
                     logger.info("Discharging to empty before off-peak", current_soc=current_soc, discharge_start=discharge_start)

@@ -11,7 +11,7 @@ logger = structlog.stdlib.get_logger(__name__)
 
 @dataclass
 class ScheduleLine:
-    from_datetime_utc: datetime
+    from_datetime: datetime
     power_watts: int
     target_soc: int
     charge: bool
@@ -33,7 +33,7 @@ class Schedule:
             slot = getattr(self, f"slot_{i}")
             mode = "Charge" if slot.charge else "Discharge"
             lines.append(
-                f"Slot {i}: {slot.from_datetime_utc.strftime('%H:%M')} → "
+                f"Slot {i}: {slot.from_datetime.strftime('%H:%M')} → "
                 f"{slot.power_watts:,}W to {slot.target_soc}% SOC ({mode})"
             )
 
@@ -43,9 +43,9 @@ class Schedule:
         return "\n".join(lines)
 
 
-def today_at_utc(time_of_day: time) -> datetime:
-    """Return a datetime representing today at the given time"""
-    return datetime.combine(datetime.now(tz=timezone.utc), time_of_day)
+def today_at(time_of_day: time) -> datetime:
+    """Return a datetime representing today (local time) at the given time"""
+    return datetime.combine(datetime.now(), time_of_day)
 
 
 class Transition(NamedTuple):
@@ -153,7 +153,7 @@ def new_schedule(config: Config, dispatch_transitions: list[Transition] | None =
 
     schedule_lines = [
         ScheduleLine(
-            today_at_utc(transition.time_utc),
+            today_at(transition.time_utc),
             config.max_power_watts,
             target_soc=config.soc_max if transition.off_peak else config.soc_min,
             charge=transition.off_peak and not transition.discharge,

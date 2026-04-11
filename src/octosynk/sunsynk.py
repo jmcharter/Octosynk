@@ -173,7 +173,7 @@ def schedule_to_inverter_write(schedule: "Schedule") -> SunsynkInverterWrite:
 
     charge_slots = [
         InverterChargeSlot(
-            start_time=getattr(schedule, f"slot_{i}").from_datetime_utc.time(),
+            start_time=getattr(schedule, f"slot_{i}").from_datetime.time(),
             power_watts=getattr(schedule, f"slot_{i}").power_watts,
             target_soc=getattr(schedule, f"slot_{i}").target_soc,
             enabled=getattr(schedule, f"slot_{i}").charge or getattr(schedule, f"slot_{i}").discharge,
