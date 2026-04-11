@@ -15,6 +15,7 @@ class ScheduleLine:
     power_watts: int
     target_soc: int
     charge: bool
+    discharge: bool = False
 
 
 @dataclass
@@ -50,6 +51,7 @@ def today_at_utc(time_of_day: time) -> datetime:
 class Transition(NamedTuple):
     time_utc: time
     off_peak: bool
+    discharge: bool = False
 
 
 def off_peak_range_to_transitions(windows: list[TimeWindow]) -> list[Transition]:
@@ -127,7 +129,7 @@ def trim_transitions(transitions: list[Transition]) -> list[Transition]:
     return transitions[:6]
 
 
-def new_schedule(config: Config, dispatch_transitions: list[Transition] | None = None) -> Schedule:
+def new_schedule(config: Config, dispatch_transitions: list[Transition] | None = None, discharge_start: time | None = None) -> Schedule:
     # Schedules must start from no earlier than midnight, therefore if we have
     # an off-peak range that spans two days, e.g 23:30 to 05:30 then we must
     # start the schedule from midnight and start the final schedule from the
@@ -138,13 +140,13 @@ def new_schedule(config: Config, dispatch_transitions: list[Transition] | None =
     # Slot 6 = 23:30 - 00:00
 
     transitions = off_peak_range_to_transitions(config.off_peak_windows)
+    transitions_dict = {t.time_utc: t for t in transitions}
     if dispatch_transitions:
-        # Use dict to ensure dispatch transitions replace off-peak ones at the same time
-        transitions_dict = {t.time_utc: t for t in transitions}
         for dt in dispatch_transitions:
             transitions_dict[dt.time_utc] = dt
-        transitions = list(transitions_dict.values())
-    transitions = sorted(transitions, key=lambda t: t.time_utc)
+    if discharge_start:
+        transitions_dict[discharge_start] = Transition(discharge_start, off_peak=False, discharge=True)
+    transitions = sorted(transitions_dict.values(), key=lambda t: t.time_utc)
     logger.debug("Transitions gathered", transitions=transitions)
     transitions = pad_transitions(transitions)
     transitions = trim_transitions(transitions)
@@ -154,7 +156,8 @@ def new_schedule(config: Config, dispatch_transitions: list[Transition] | None =
             today_at_utc(transition.time_utc),
             config.max_power_watts,
             target_soc=config.soc_max if transition.off_peak else config.soc_min,
-            charge=transition.off_peak,
+            charge=transition.off_peak and not transition.discharge,
+            discharge=transition.discharge,
         )
         for transition in transitions
     ]

@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import date, datetime, time, timedelta, timezone
 import logging
 import os
 import sys
@@ -61,6 +61,7 @@ def get_config() -> Config | None:
             octopus_api_url=get_required_env("OCTOPUS_API_URL", "https://api.octopus.energy/v1/graphql/"),
             off_peak_start_time=get_time_env("OFF_PEAK_START_TIME", "23:30"),
             off_peak_end_time=get_time_env("OFF_PEAK_END_TIME", "05:30"),
+            battery_capacity_kwh=float(os.environ["BATTERY_CAPACITY_KWH"]) if os.environ.get("BATTERY_CAPACITY_KWH") else None,
             healthcheck_uuid=get_required_env("HEALTHCHECK_UUID", None),
             log_level=get_required_env("LOG_LEVEL", "INFO"),
             mqtt_broker=os.environ.get("MQTT_BROKER"),
@@ -131,17 +132,36 @@ def run():
 
         # Generate schedule from dispatches
         dispatch_transitions = dispatches_to_transitions(dispatches)
-        schedule = new_schedule(config, dispatch_transitions)
-        active_slots = sum(1 for i in range(1, 7) if getattr(schedule, f"slot_{i}").charge)
-        logger.info("Generated schedule", active_slots=active_slots)
-
-        # Publish active slots count
-        mqtt_client.publish_active_slots(active_slots)
 
         # Update Sunsynk inverter
         from octosynk.sunsynk import schedule_to_inverter_write
 
         sun_client = SunsynkClient(config)
+
+        discharge_start = None
+        if config.battery_capacity_kwh:
+            current_soc = sun_client.get_battery_soc()
+            soc_to_discharge = current_soc - config.soc_min
+            if soc_to_discharge > 0:
+                energy_kwh = (soc_to_discharge / 100) * config.battery_capacity_kwh
+                duration = timedelta(hours=energy_kwh / (config.max_power_watts / 1000))
+                off_peak_dt = datetime.combine(date.today(), config.off_peak_start_time)
+                calculated_start = (off_peak_dt - duration).time()
+                now = datetime.now(timezone.utc).time()
+                if calculated_start <= now:
+                    discharge_start = calculated_start
+                    logger.info("Discharging to empty before off-peak", current_soc=current_soc, discharge_start=discharge_start)
+                else:
+                    logger.debug("Discharge not yet needed", current_soc=current_soc, discharge_start=calculated_start)
+
+        schedule = new_schedule(config, dispatch_transitions, discharge_start=discharge_start)
+        active_slots = sum(1 for i in range(1, 7) if getattr(schedule, f"slot_{i}").charge)
+        logger.info("Generated schedule", active_slots=active_slots)
+
+        # Publish active slots count and discharge state
+        mqtt_client.publish_active_slots(active_slots)
+        mqtt_client.publish_discharging(discharge_start is not None)
+
         inverter_write = schedule_to_inverter_write(schedule)
         res = sun_client.update_inverter_schedule(inverter_write)
 

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import structlog
 import paho.mqtt.client as mqtt
@@ -17,7 +17,7 @@ class MQTTClient:
             logger.debug("MQTT not configured, running in standalone mode")
             return
 
-        self.client = mqtt.Client()
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 
         # Set up callbacks
         self.client.on_connect = self._on_connect
@@ -35,9 +35,9 @@ class MQTTClient:
             logger.warning("Failed to connect to MQTT broker", error=str(e))
             self.client = None
 
-    def _on_connect(self, client, userdata, flags, rc):
+    def _on_connect(self, client, userdata, connect_flags, reason_code, properties):
         """Callback when connected to MQTT broker"""
-        if rc == 0:
+        if not reason_code.is_failure:
             logger.info("MQTT connection established")
 
             # Publish Home Assistant discovery configs
@@ -51,7 +51,7 @@ class MQTTClient:
             client.subscribe(command_topic)
             logger.debug("Subscribed to topics", state_topic=state_topic, command_topic=command_topic)
         else:
-            logger.error("MQTT connection failed", return_code=rc)
+            logger.error("MQTT connection failed", reason=str(reason_code))
 
     def _on_message(self, client, userdata, msg):
         """Callback when message received"""
@@ -151,6 +151,23 @@ class MQTTClient:
             retain=True,
         )
 
+        # Binary sensor for pre-off-peak discharge state
+        discharging_config = {
+            "name": "Discharging",
+            "unique_id": "octosynk_discharging",
+            "state_topic": f"{self.config.mqtt_topic_prefix}/discharging",
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "device_class": "battery_charging",
+            "icon": "mdi:battery-arrow-down",
+            "device": device_config,
+        }
+        self.client.publish(
+            f"{base_topic}/binary_sensor/{self.config.mqtt_topic_prefix}/discharging/config",
+            json.dumps(discharging_config),
+            retain=True,
+        )
+
         logger.info("Published Home Assistant discovery configurations")
 
     def is_enabled(self) -> bool:
@@ -186,12 +203,16 @@ class MQTTClient:
 
     def publish_last_sync(self):
         """Publish last sync timestamp"""
-        timestamp = datetime.now().isoformat()
+        timestamp = datetime.now(timezone.utc).isoformat()
         self.publish_state("last_sync", timestamp)
 
     def publish_active_slots(self, count: int):
         """Publish number of active charging slots"""
         self.publish_state("active_slots", str(count))
+
+    def publish_discharging(self, is_discharging: bool):
+        """Publish whether the battery is currently in pre-off-peak discharge mode"""
+        self.publish_state("discharging", "ON" if is_discharging else "OFF")
 
     def publish_next_dispatch(self, dispatch_time: str):
         """Publish next dispatch time"""
