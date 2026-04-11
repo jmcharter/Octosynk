@@ -173,15 +173,18 @@ def schedule_to_inverter_write(schedule: "Schedule") -> SunsynkInverterWrite:
 
     charge_slots = [
         InverterChargeSlot(
-            start_time=getattr(schedule, f"slot_{i}").from_datetime_utc.time(),
+            start_time=getattr(schedule, f"slot_{i}").from_datetime.time(),
             power_watts=getattr(schedule, f"slot_{i}").power_watts,
             target_soc=getattr(schedule, f"slot_{i}").target_soc,
-            enabled=getattr(schedule, f"slot_{i}").charge,
+            enabled=getattr(schedule, f"slot_{i}").charge or getattr(schedule, f"slot_{i}").discharge,
         )
         for i in range(1, 7)
     ]
 
-    return SunsynkInverterWrite(charge_slots=charge_slots)
+    any_discharging = any(getattr(schedule, f"slot_{i}").discharge for i in range(1, 7))
+    work_mode = SysWorkMode.SellingFirst if any_discharging else SysWorkMode.LimitedToHome
+
+    return SunsynkInverterWrite(charge_slots=charge_slots, system_work_mode=work_mode)
 
 
 class Client:
@@ -244,6 +247,14 @@ class Client:
                     logger.error("Error accessing Sunsynk API", status_code=e.response.status_code)
                     raise SunsynkAPIError(f"Error accessing Sunsynk API. Status {e.response.status_code}")
         raise SunsynkAPIError("Failed after retry")
+
+    def get_battery_soc(self) -> float:
+        response = self._request(
+            "GET",
+            f"inverter/battery/{self.device_id}/realtime",
+            params={"sn": self.device_id, "lan": "en"},
+        )
+        return float(response.json()["data"]["soc"])
 
     def get_inverter_data(self) -> SunsynkInverterRead:
         response = self._request("GET", "common/setting/2406164025/read")

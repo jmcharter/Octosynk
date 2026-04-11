@@ -23,6 +23,7 @@ class Config:
     max_power_watts: int = 8000
     soc_max: int = 100
     soc_min: int = 7
+    battery_capacity_kwh: float | None = None
     healthcheck_uuid: str | None = None
     log_level: str = "INFO"
     mqtt_broker: str | None = None

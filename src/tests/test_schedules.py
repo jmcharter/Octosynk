@@ -6,7 +6,7 @@ from octosynk.config import Config, TimeWindow
 from octosynk.schedules import (
     new_schedule,
     off_peak_range_to_transitions,
-    today_at_utc,
+    today_at,
 )
 
 
@@ -139,9 +139,9 @@ def test_new_base_schedule(
     # Check each slot against expected values
     for i, (slot, (expected_time, expected_charge)) in enumerate(zip(slots, expected_times_and_charges), 1):
         # Check time
-        assert slot.from_datetime_utc == today_at_utc(
+        assert slot.from_datetime == today_at(
             expected_time
-        ), f"Slot {i}: Time mismatch - expected {expected_time}, got {slot.from_datetime_utc.time()}"
+        ), f"Slot {i}: Time mismatch - expected {expected_time}, got {slot.from_datetime.time()}"
 
         # Check charge state
         assert (
@@ -162,8 +162,8 @@ def test_new_base_schedule(
     # Verify slots are in chronological order
     for i in range(len(slots) - 1):
         assert (
-            slots[i].from_datetime_utc <= slots[i + 1].from_datetime_utc
-        ), f"Slots not in chronological order: slot {i+1} at {slots[i].from_datetime_utc.time()} > slot {i+2} at {slots[i+1].from_datetime_utc.time()}"
+            slots[i].from_datetime <= slots[i + 1].from_datetime
+        ), f"Slots not in chronological order: slot {i+1} at {slots[i].from_datetime.time()} > slot {i+2} at {slots[i+1].from_datetime.time()}"
 
 
 def test_new_base_schedule_charge_discharge_logic(config: Config):
