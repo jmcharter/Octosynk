@@ -74,6 +74,11 @@ SUNSYNK_AUTH_URL=https://api.sunsynk.net/oauth/
 # and recharge during cheap-rate hours.
 BATTERY_CAPACITY_KWH=15.5
 
+# Timezone (recommended)
+# All time calculations use the system timezone. If your server runs UTC but your
+# off-peak times are in local time, set this to match your location.
+TZ=Europe/London
+
 # Logging level (default: INFO)
 # Options: DEBUG, INFO, WARNING, ERROR
 LOG_LEVEL=INFO
