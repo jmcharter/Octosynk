@@ -16,6 +16,9 @@ RUN uv pip install --system -r pyproject.toml
 # Final stage
 FROM python:3.13-slim
 
+# Copy uv for package management
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
 # Copy installed packages from builder
 COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
 
@@ -26,8 +29,8 @@ WORKDIR /app
 COPY src/ ./src/
 COPY pyproject.toml README.md ./
 
-# Install the application
-RUN pip install -e .
+# Install the application package (deps already copied from builder)
+RUN uv pip install --system --no-deps .
 
 # Create non-root user
 RUN useradd -m -u 1000 octosynk

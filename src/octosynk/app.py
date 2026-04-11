@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 import logging
 import os
 import sys
@@ -123,12 +123,15 @@ def run():
         client.authenticate()
         dispatches = client.query_dispatches(config.octopus_device_id)
         dispatches = octopus.merge_dispatches(dispatches)
-        dispatches = octopus.trim_dispatches(dispatches, config.off_peak_windows)
 
-        # Publish next dispatch if available
-        if dispatches:
-            next_dispatch = min(dispatches, key=lambda d: d.start_datetime_utc)
+        # Publish next future dispatch before trimming, so the time reflects what Octopus reported
+        now_utc = datetime.now(tz=timezone.utc)
+        future_dispatches = [d for d in dispatches if d.start_datetime_utc > now_utc]
+        if future_dispatches:
+            next_dispatch = min(future_dispatches, key=lambda d: d.start_datetime_utc)
             mqtt_client.publish_next_dispatch(next_dispatch.start_datetime_utc.isoformat())
+
+        dispatches = octopus.trim_dispatches(dispatches, config.off_peak_windows)
 
         # Generate schedule from dispatches
         dispatch_transitions = dispatches_to_transitions(dispatches)
