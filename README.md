@@ -19,11 +19,14 @@ If you are not comfortable with automated inverter control, do not use this soft
 - Merges dispatches with configured off-peak windows
 - Generates optimized 6-slot charging schedule
 - Updates Sunsynk inverter configuration automatically
+- Automatically discharges excess battery energy before off-peak begins, taking advantage of export rates ahead of cheap-rate charging
 - Optional MQTT integration for Home Assistant control and monitoring
 - Optional healthcheck monitoring via healthchecks.io
 - Docker deployment with automated scheduling
 
 In short, this application will periodically check for smart dispatch schedules from Octopus (the additional off-peak rate periods they use to charge your EV). Using these, your Sunsynk inverter's charge schedule will be updated to ensure your battery charges at the same time.
+
+If `BATTERY_CAPACITY_KWH` is configured, Octosynk will also read your battery's current state of charge and — when the time is right — switch the inverter to export mode, discharging at full power so the battery reaches its minimum SOC exactly as off-peak begins. Any energy exported earns the export rate; the battery is then fully recharged during off-peak at the (typically lower) import rate.
 
 ## Requirements
 
@@ -63,6 +66,13 @@ OFF_PEAK_END_TIME=05:30
 OCTOPUS_API_URL=https://api.octopus.energy/v1/graphql/
 SUNSYNK_API_URL=https://api.sunsynk.net/api/v1/
 SUNSYNK_AUTH_URL=https://api.sunsynk.net/oauth/
+
+# Pre-off-peak discharge (optional)
+# Set to your battery's usable capacity in kWh to enable automatic pre-off-peak discharge.
+# Octosynk will read the current SOC and discharge at full power so the battery reaches
+# its minimum SOC (SOC_MIN) exactly when off-peak begins, allowing you to export first
+# and recharge during cheap-rate hours.
+BATTERY_CAPACITY_KWH=15.5
 
 # Logging level (default: INFO)
 # Options: DEBUG, INFO, WARNING, ERROR
@@ -196,6 +206,7 @@ docker-compose restart octosynk
 Go to **Settings → Devices & Services → MQTT** and you should see a new "Octosynk" device with:
 - A switch to enable/disable automatic syncing
 - Sensors showing last sync time, active charging slots, and next dispatch time
+- A binary sensor showing whether the battery is currently in pre-off-peak discharge (export) mode
 
 ### Managing the Deployment
 
