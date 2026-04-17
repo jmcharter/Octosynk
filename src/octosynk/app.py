@@ -74,6 +74,18 @@ def get_config() -> Config | None:
         return None
 
 
+def get_effective_off_peak_start(dispatches: list[octopus.Dispatch], off_peak_start: time) -> time:
+    """Return the earliest contiguous cheap-rate start leading into off_peak_start.
+
+    If an Octopus dispatch ends exactly at off_peak_start, its local start time
+    is used as the effective off-peak start for discharge calculations.
+    """
+    for dispatch in dispatches:
+        if dispatch.end_datetime_utc.astimezone().time() == off_peak_start:
+            return dispatch.start_datetime_utc.astimezone().time()
+    return off_peak_start
+
+
 def dispatches_to_transitions(dispatches: list[octopus.Dispatch]) -> list[Transition]:
     transitions: list[Transition] = []
     for dispatch in dispatches:
@@ -141,6 +153,14 @@ def run():
 
         sun_client = SunsynkClient(config)
 
+        eff_off_peak_start = get_effective_off_peak_start(dispatches, config.off_peak_start_time)
+        if eff_off_peak_start != config.off_peak_start_time:
+            logger.info(
+                "Effective off-peak start extended by contiguous dispatch",
+                effective=eff_off_peak_start,
+                configured=config.off_peak_start_time,
+            )
+
         discharge_start = None
         if config.battery_capacity_kwh:
             current_soc = sun_client.get_battery_soc()
@@ -148,7 +168,7 @@ def run():
             if soc_to_discharge > 0:
                 energy_kwh = (soc_to_discharge / 100) * config.battery_capacity_kwh
                 duration = timedelta(hours=energy_kwh / (config.max_power_watts / 1000))
-                off_peak_dt = datetime.combine(date.today(), config.off_peak_start_time)
+                off_peak_dt = datetime.combine(date.today(), eff_off_peak_start)
                 calculated_start = (off_peak_dt - duration).time()
                 now = datetime.now().time()
                 if calculated_start <= now:
