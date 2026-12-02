@@ -190,6 +190,11 @@ class GraphQLClient:
                     if error.get("code") == "KT-CT-1124":
                         logger.error("Authentication failed", error_message=error.get("message"))
                         raise AuthenticationError(f"Authentication failed: {error.get("message")}")
+                    if error.get("code") == "KT-CT-4340":
+                        # Octopus backend intermittently fails to fetch planned dispatches;
+                        # observed to recover on the next run, so retry instead of failing.
+                        logger.warning("Unable to fetch planned dispatches, will retry", error_code=error.get("code"))
+                        raise RetryableGraphQLError(f"Unable to fetch planned dispatches: {error.get("message")}")
                 logger.error("GraphQL Errors", errors=errors)
                 raise GraphQLError(f"GraphQL Errors: {"; ".join([err.get("message","") for err in errors])}")
 
@@ -198,10 +203,12 @@ class GraphQLClient:
             logger.warning("Request timed out, will retry")
             raise RetryableGraphQLError("Request timed out")
         except requests.HTTPError as e:
-            # Retry on 5xx server errors, but not on 4xx client errors
-            if e.response.status_code >= 500:
-                logger.warning("Server error, will retry", status_code=e.response.status_code)
-                raise RetryableGraphQLError(f"HTTP server error: {e.response.status_code}")
+            # Retry on 5xx server errors and 410, but not on other 4xx client errors
+            if e.response.status_code >= 500 or e.response.status_code == 410:
+                # 410 Gone is returned intermittently by the Octopus GraphQL endpoint
+                # and recovers on the next run, so treat it as transient
+                logger.warning("Transient HTTP error, will retry", status_code=e.response.status_code)
+                raise RetryableGraphQLError(f"HTTP error: {e.response.status_code}")
             else:
                 logger.error("HTTP client error", status_code=e.response.status_code)
                 raise GraphQLError(f"HTTP error: {e.response.status_code}")

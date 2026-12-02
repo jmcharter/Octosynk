@@ -2,6 +2,7 @@ from datetime import datetime, time, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from octosynk.config import TimeWindow
 from octosynk.octopus import AuthenticationError, Dispatch, merge_dispatches, trim_dispatches
@@ -77,6 +78,62 @@ class TestQueryDispatches:
     def test_requires_authentication(self, client):
         with pytest.raises(AuthenticationError):
             client.query_dispatches("device-123")
+
+
+class TestTransientErrorRetry:
+    def _graphql_error_response(self, code, message):
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = {
+            "errors": [{"message": message, "extensions": {"errorCode": code}}]
+        }
+        return response
+
+    def _http_error(self, status_code):
+        response = MagicMock()
+        response.status_code = status_code
+        return requests.HTTPError(response=response)
+
+    @patch("octosynk.octopus.requests.post")
+    def test_retries_when_dispatches_unavailable(self, mock_post, client):
+        client.auth_token = "token"
+        success = MagicMock()
+        success.raise_for_status = MagicMock()
+        success.json.return_value = {"data": {"flexPlannedDispatches": []}}
+        mock_post.side_effect = [
+            self._graphql_error_response("KT-CT-4340", "Unable to fetch planned dispatches."),
+            success,
+        ]
+
+        result = client.query_dispatches("device-123")
+
+        assert result == []
+        assert mock_post.call_count == 2
+
+    @patch("octosynk.octopus.requests.post")
+    def test_retries_on_http_410(self, mock_post, client):
+        client.auth_token = "token"
+        success = MagicMock()
+        success.raise_for_status = MagicMock()
+        success.json.return_value = {"data": {"flexPlannedDispatches": []}}
+        mock_post.side_effect = [self._http_error(410), success]
+
+        result = client.query_dispatches("device-123")
+
+        assert result == []
+        assert mock_post.call_count == 2
+
+    @patch("octosynk.octopus.requests.post")
+    def test_does_not_retry_other_client_errors(self, mock_post, client):
+        from octosynk.octopus import GraphQLError
+
+        client.auth_token = "token"
+        mock_post.side_effect = self._http_error(400)
+
+        with pytest.raises(GraphQLError):
+            client.query_dispatches("device-123")
+
+        assert mock_post.call_count == 1
 
 
 @pytest.mark.parametrize(
