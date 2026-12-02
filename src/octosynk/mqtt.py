@@ -217,6 +217,36 @@ class MQTTClient:
         """Publish next dispatch time"""
         self.publish_state("next_dispatch", dispatch_time)
 
+    def publish_dispatches(self, dispatches: list):
+        """Publish the full list of Octopus dispatches as retained JSON"""
+        payload = json.dumps(
+            [
+                {
+                    "start": d.start_datetime_utc.isoformat(),
+                    "end": d.end_datetime_utc.isoformat(),
+                }
+                for d in dispatches
+            ]
+        )
+        self.publish_state("dispatches", payload)
+
+    def publish_schedule(self, schedule):
+        """Publish the generated inverter schedule as retained JSON"""
+        slots = []
+        for i in range(1, 7):
+            slot = getattr(schedule, f"slot_{i}")
+            slots.append(
+                {
+                    "slot": i,
+                    "start": slot.from_datetime.strftime("%H:%M"),
+                    "power_watts": slot.power_watts,
+                    "target_soc": slot.target_soc,
+                    "charge": slot.charge,
+                    "discharge": slot.discharge,
+                }
+            )
+        self.publish_state("schedule", json.dumps(slots))
+
     def disconnect(self):
         """Disconnect from MQTT broker"""
         if self.client:

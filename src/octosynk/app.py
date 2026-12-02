@@ -135,6 +135,7 @@ def run():
         client.authenticate()
         dispatches = client.query_dispatches(config.octopus_device_id)
         dispatches = octopus.merge_dispatches(dispatches)
+        mqtt_client.publish_dispatches(dispatches)
 
         # Publish next future dispatch before trimming, so the time reflects what Octopus reported
         now_utc = datetime.now(tz=timezone.utc)
@@ -178,6 +179,7 @@ def run():
                     logger.debug("Discharge not yet needed", current_soc=current_soc, discharge_start=calculated_start)
 
         schedule = new_schedule(config, dispatch_transitions, discharge_start=discharge_start)
+        mqtt_client.publish_schedule(schedule)
         active_slots = sum(1 for i in range(1, 7) if getattr(schedule, f"slot_{i}").charge)
         logger.info("Generated schedule", active_slots=active_slots)
 
