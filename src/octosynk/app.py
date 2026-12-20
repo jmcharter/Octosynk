@@ -16,18 +16,23 @@ from octosynk.mqtt import MQTTClient
 logger = structlog.stdlib.get_logger(__name__)
 
 
-def ping_healthcheck(uuid: str | None, endpoint: str = ""):
-    """Ping healthchecks.io with optional endpoint (/start, /fail, or empty for success)"""
+def ping_healthcheck(uuid: str | None):
+    """Ping healthchecks.io to signal a successful run.
+
+    Pings are sent on success only: alerting is driven by silence (the check's
+    period + grace time), so a single transient failed run stays silent while
+    sustained failures or an outage still trigger an alert.
+    """
     if not uuid:
         return
 
-    url = f"https://hc-ping.com/{uuid}{endpoint}"
+    url = f"https://hc-ping.com/{uuid}"
     try:
         requests.get(url, timeout=10)
-        logger.debug("Healthcheck ping sent", endpoint=endpoint)
+        logger.debug("Healthcheck ping sent")
     except Exception as e:
         # Don't fail the application if healthcheck ping fails
-        logger.warning("Failed to ping healthcheck", error=str(e), endpoint=endpoint)
+        logger.warning("Failed to ping healthcheck", error=str(e))
 
 
 def get_config() -> Config | None:
@@ -125,8 +130,6 @@ def run():
         mqtt_client.disconnect()
         return
 
-    ping_healthcheck(config.healthcheck_uuid, "/start")
-
     try:
         logger.info("Starting Octosynk run")
 
@@ -199,8 +202,9 @@ def run():
         ping_healthcheck(config.healthcheck_uuid)
 
     except Exception as e:
+        # No healthcheck ping on failure (see ping_healthcheck): a single failed
+        # run stays silent; sustained failures alert via missed success pings.
         logger.exception("Octosynk run failed")
-        ping_healthcheck(config.healthcheck_uuid, "/fail")
         mqtt_client.disconnect()
         sys.exit(1)
 

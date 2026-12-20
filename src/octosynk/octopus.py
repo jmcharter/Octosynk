@@ -155,8 +155,11 @@ class GraphQLClient:
         self.api_key = config.octopus_api_key
         self.auth_token = None
 
+    # Retry transient failures (KT-CT-4340, 5xx, 410, timeouts) up to 6 times
+    # over ~30s: the Octopus backend usually recovers within that window, which
+    # avoids failing the whole run (and paging via missed healthcheck pings).
     @retry(
-        stop=stop_after_attempt(3),
+        stop=stop_after_attempt(6),
         wait=wait_exponential(multiplier=1, min=2, max=10),
         retry=retry_if_exception_type((RetryableGraphQLError, requests.ConnectionError)),
         reraise=True,

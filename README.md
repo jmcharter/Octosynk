@@ -175,12 +175,19 @@ The application will now run automatically every 5 minutes via the Ofelia schedu
 2. Create a new check with:
    - **Name**: Octosynk
    - **Schedule**: Every 5 minutes (or `*/5 * * * *` in cron format)
-   - **Grace time**: 2 minutes (allows for occasional delays)
+   - **Grace time**: 7 minutes (see note below)
 3. Copy the UUID from the check URL (e.g., `https://hc-ping.com/YOUR-UUID-HERE`)
 4. Add `HEALTHCHECK_UUID=YOUR-UUID-HERE` to your `.env` file
 5. Restart the container: `docker-compose restart octosynk`
 
-You'll now receive alerts via email/SMS if the service stops running.
+You'll now receive alerts via email/SMS if successful runs stop arriving.
+
+**Note on grace time:** octosynk only pings healthchecks.io on *successful* runs,
+so the check alerts after `schedule + grace` minutes without a success. With a
+5-minute schedule, a grace time between 6 and 9 minutes means a single transient
+failed run (a 10-minute gap between successes) stays silent, while two or more
+consecutive failures or a real outage still alert. The default 2-minute grace
+would alert on every single failed run.
 
 ### Setting Up Home Assistant Integration (Optional)
 
